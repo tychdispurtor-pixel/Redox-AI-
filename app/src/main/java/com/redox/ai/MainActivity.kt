@@ -1,7 +1,9 @@
 package com.redox.ai
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +13,8 @@ import android.view.Gravity
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.util.*
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
@@ -18,7 +22,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private lateinit var statusText: TextView
 
-    // Gallery se apna pyara sa logo choose karne ke liye
     private val pickLogoLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val imageUri: Uri? = result.data?.data
@@ -37,29 +40,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
 
-        // Simple & Clean UI Code
+        val scrollView = ScrollView(this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_HORIZONTAL
             setPadding(40, 40, 40, 40)
         }
 
         val title = TextView(this).apply {
-            text = "🤖 REDOX AI - Phase 1"
-            textSize = 24f
+            text = "🤖 REDOX AI - Phase 2 (Full App Control)"
+            textSize = 21f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 30)
+            setPadding(0, 0, 0, 20)
         }
 
         statusText = TextView(this).apply {
             text = "Status: Ready Master"
-            textSize = 16f
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 40)
+            setPadding(0, 0, 0, 25)
         }
 
         val btnSelectLogo = Button(this).apply {
-            text = "1. Apna Custom Logo Chunein (Gallery)"
+            text = "1. Custom Logo Chunein (Gallery)"
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -69,15 +72,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        val btnStartLogo = Button(this).apply {
-            text = "2. Motile Logo Screen Par Layein (Wakeup)"
+        val btnAccessibility = Button(this).apply {
+            text = "2. App Control Permission ON Karein (Accessibility)"
             setOnClickListener {
-                checkOverlayAndStart()
+                Toast.makeText(this@MainActivity, "Installed Apps mein jaakar 'Redox AI' ON karein", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
 
-        val btnStopLogo = Button(this).apply {
-            text = "3. Logo Hatayein (Goodnight Redox)"
+        val btnStartVoice = Button(this).apply {
+            text = "3. Redox Voice Background ON Karein"
+            setOnClickListener {
+                checkPermissionsAndStart()
+            }
+        }
+
+        val btnStopVoice = Button(this).apply {
+            text = "4. Redox Sleep Mode (OFF)"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, FloatingLogoService::class.java))
                 statusText.text = "Status: Sleeping... Goodnight Master"
@@ -85,35 +96,83 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
+        val memoryLabel = TextView(this).apply {
+            text = "\n🧠 Master Ke Baare Mein Jaankari (Memory):"
+            textSize = 16f
+            setPadding(0, 25, 0, 10)
+        }
+
+        val prefs = getSharedPreferences("RedoxPrefs", MODE_PRIVATE)
+        val memoryInput = EditText(this).apply {
+            hint = "Apne baare mein likhein (Naam, pasand, kaam, city)..."
+            setText(prefs.getString("master_memory", ""))
+            minLines = 3
+        }
+
+        val btnSaveMemory = Button(this).apply {
+            text = "Save Master Memory"
+            setOnClickListener {
+                prefs.edit().putString("master_memory", memoryInput.text.toString()).apply()
+                Toast.makeText(this@MainActivity, "Memory Saved Master!", Toast.LENGTH_SHORT).show()
+                speak("Ji Master, maine aapki baatein yaad rakh li hain.")
+            }
+        }
+
+        val commandsGuide = TextView(this).apply {
+            text = "\n🗣️ Naye Voice Commands:\n" +
+                    "• ON: 'Wakeup Redox'\n" +
+                    "• OFF: 'Goodnight Redox' / 'Chalo Redox So jaoo ab' / 'Subhratri'\n" +
+                    "• App Open: 'Open WhatsApp' / 'Instagram kholo' / 'Camera open karo'\n" +
+                    "• App Close: 'Close app' / 'App band karo'\n" +
+                    "• In-App Task: 'Click [button name]' / 'Type [text]' / 'Scroll down' / 'Go back'\n" +
+                    "• YouTube Video: 'YouTube par [koi bhi video/topic] chalao'\n" +
+                    "• Spotify: 'Play [song] on Spotify'\n" +
+                    "• Google: 'Google par search karo [topic]'"
+            textSize = 13f
+            setPadding(0, 25, 0, 20)
+        }
+
         layout.addView(title)
         layout.addView(statusText)
         layout.addView(btnSelectLogo)
-        layout.addView(btnStartLogo)
-        layout.addView(btnStopLogo)
+        layout.addView(btnAccessibility)
+        layout.addView(btnStartVoice)
+        layout.addView(btnStopVoice)
+        layout.addView(memoryLabel)
+        layout.addView(memoryInput)
+        layout.addView(btnSaveMemory)
+        layout.addView(commandsGuide)
 
-        setContentView(layout)
+        scrollView.addView(layout)
+        setContentView(scrollView)
     }
 
-    private fun checkOverlayAndStart() {
+    private fun checkPermissionsAndStart() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            return
+        }
+
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Please 'Display over other apps' permission ON karein", Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             startActivity(intent)
-        } else {
-            val serviceIntent = Intent(this, FloatingLogoService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
-            }
-            statusText.text = "Status: Active! Logo screen par hai"
-            speak("Yes Master! Main taiyar hoon.")
+            return
         }
+
+        val serviceIntent = Intent(this, FloatingLogoService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+        statusText.text = "Status: Listening in Background! Boliye 'Wakeup Redox'"
+        speak("Background mode active hai Master. Mujhe bulane ke liye Wakeup Redox bolein.")
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts.language = Locale("hi", "IN") // Hindi + Hinglish Natural Accent
+            tts.language = Locale("hi", "IN")
             greetMasterByTime()
         }
     }
@@ -139,3 +198,4 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onDestroy()
     }
 }
+
