@@ -24,5 +24,5 @@ jobs:
       - name: Upload Redox APK
         uses: actions/upload-artifact@v4
         with:
-          name: Redox-Phase1-APK
+          name: Redox-Phase2-Upgraded-APK
           path: app/build/outputs/apk/debug/app-debug.apk
