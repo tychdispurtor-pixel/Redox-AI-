@@ -53,7 +53,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val title = TextView(this).apply {
-            text = "🤖 REDOX AI - Phase 2 (Vosk Offline Engine)"
+            text = "🤖 REDOX AI - Phase 3 (Gemini AI Brain)"
             textSize = 20f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 20)
@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val btnStartVoice = Button(this).apply {
-            text = "3. Redox Voice Engine ON Karein"
+            text = "3. Redox AI Engine ON Karein"
             setOnClickListener {
                 checkPermissionsAndPrepareModel()
             }
@@ -107,26 +107,49 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        val btnStopVoice = Button(this).apply {
-            text = "5. Redox Sleep Mode (OFF)"
+        val btnShutdown = Button(this).apply {
+            text = "5. Operation Shutdown Redox (Complete OFF)"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, FloatingLogoService::class.java))
-                statusText.text = "Status: Sleeping... Goodnight Master"
-                speak("Goodnight Master, main sone ja raha hoon.")
+                statusText.text = "Status: Completely Shutdown"
+                speak("Operation Shutdown complete Master.")
+            }
+        }
+
+        val prefs = getSharedPreferences("RedoxPrefs", MODE_PRIVATE)
+
+        // Gemini AI Brain API Key Box
+        val apiLabel = TextView(this).apply {
+            text = "\n🔑 Gemini AI Brain API Key (Natural Samajh Ke Liye):"
+            textSize = 15f
+            setPadding(0, 25, 0, 10)
+        }
+
+        val apiKeyInput = EditText(this).apply {
+            hint = "Yahan apni Free Gemini API Key paste karein (AIza...)..."
+            setText(prefs.getString("gemini_api_key", ""))
+            singleLine = true
+        }
+
+        val btnSaveApi = Button(this).apply {
+            text = "Save Gemini API Key"
+            setOnClickListener {
+                prefs.edit().putString("gemini_api_key", apiKeyInput.text.toString().trim()).apply()
+                Toast.makeText(this@MainActivity, "Gemini Brain Connected Master!", Toast.LENGTH_SHORT).show()
+                speak("Mera AI brain ab connect ho gaya hai Master!")
             }
         }
 
         val memoryLabel = TextView(this).apply {
             text = "\n🧠 Master Ke Baare Mein Jaankari (Memory):"
-            textSize = 16f
-            setPadding(0, 25, 0, 10)
+            textSize = 15f
+            setPadding(0, 20, 0, 10)
         }
 
-        val prefs = getSharedPreferences("RedoxPrefs", MODE_PRIVATE)
         val memoryInput = EditText(this).apply {
             hint = "Apne baare mein likhein (Naam, pasand, kaam, city)..."
             setText(prefs.getString("master_memory", ""))
-            minLines = 3
+            minLines = 2
         }
 
         val btnSaveMemory = Button(this).apply {
@@ -139,15 +162,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val commandsGuide = TextView(this).apply {
-            text = "\n🗣️ Voice Commands (Bina Beep ke 24/7 Sunega):\n" +
-                    "• ON: 'Wakeup Redox'\n" +
-                    "• OFF: 'Goodnight Redox' / 'Chalo Redox So jaoo ab' / 'Subhratri'\n" +
-                    "• App Open: 'Open WhatsApp' / 'Instagram kholo' / 'Camera open karo'\n" +
-                    "• App Close: 'Close app' / 'App band karo'\n" +
-                    "• In-App Task: 'Click [button]' / 'Type [text]' / 'Scroll down' / 'Go back'\n" +
-                    "• YouTube Video: 'YouTube par [video/topic] chalao'\n" +
-                    "• Spotify: 'Play [song] on Spotify'\n" +
-                    "• Google: 'Google par search karo [topic]'"
+            text = "\n🗣️ Special Commands:\n" +
+                    "• Wakeup: 'Wakeup Redox' (ya Floating Logo par tap karein)\n" +
+                    "• Sleep (Logo hatane ke liye): 'Goodnight Redox' / 'Chalo Redox So jaoo ab'\n" +
+                    "• Complete Shutdown (Background se bhi band): 'Operation Shutdown Redox'\n" +
+                    "• Natural Baat: 'WhatsApp khol do', 'YouTube par Harry chalao', 'Mummy ko call lagao', 'Subah 7 baje ka alarm laga do', 'Last Night on Earth par tap karo'"
             textSize = 13f
             setPadding(0, 25, 0, 20)
         }
@@ -158,7 +177,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         layout.addView(btnAccessibility)
         layout.addView(btnStartVoice)
         layout.addView(btnDirectWakeup)
-        layout.addView(btnStopVoice)
+        layout.addView(btnShutdown)
+        layout.addView(apiLabel)
+        layout.addView(apiKeyInput)
+        layout.addView(btnSaveApi)
         layout.addView(memoryLabel)
         layout.addView(memoryInput)
         layout.addView(btnSaveMemory)
@@ -169,8 +191,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun checkPermissionsAndPrepareModel() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+        val perms = arrayOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.WRITE_CONTACTS
+        )
+        val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toTypedArray(), 101)
             return
         }
 
@@ -185,8 +214,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (modelDir.exists() && File(modelDir, "am/final.mdl").exists()) {
             startRedoxService()
         } else {
-            statusText.text = "Status: Downloading Offline Voice Brain (40MB)... Ek minute rukein Master"
-            speak("Master, pehli baar apna offline voice brain download kar raha hoon, ek minute rukiye.")
+            statusText.text = "Status: Downloading Offline Wakeup Engine (40MB)..."
+            speak("Master, pehli baar apna wakeup engine download kar raha hoon, ek minute rukiye.")
             downloadAndExtractModel(modelDir)
         }
     }
@@ -222,8 +251,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    statusText.text = "Error: Internet check karein aur dubara dabayein (${e.message})"
-                    speak("Master, voice brain download nahi ho paya, internet check kijiye.")
+                    statusText.text = "Error: Internet check karein (${e.message})"
                 }
             }
         }
@@ -237,7 +265,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             startService(serviceIntent)
         }
         statusText.text = "Status: Active! Boliye 'Wakeup Redox'"
-        speak("Voice Engine taiyar hai Master! Mujhe bulane ke liye Wakeup Redox bolein.")
+        speak("Redox AI taiyar hai Master! Mujhe bulane ke liye Wakeup Redox bolein.")
     }
 
     override fun onInit(status: Int) {
@@ -268,5 +296,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onDestroy()
     }
 }
+
 
 
