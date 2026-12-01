@@ -10,52 +10,114 @@ import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.view.*
 import android.widget.ImageView
 import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
+import java.io.File
 import java.util.*
 
-class FloatingLogoService : Service(), TextToSpeech.OnInitListener {
+class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionListener {
 
     private lateinit var windowManager: WindowManager
     private lateinit var floatingView: ImageView
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var tts: TextToSpeech
-    private var speechRecognizer: SpeechRecognizer? = null
-    private lateinit var speechIntent: Intent
+
+    private var voskModel: Model? = null
+    private var speechService: SpeechService? = null
 
     private var isAwake = false
     private var isLogoAdded = false
-    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Saare possible spellings & pronunciations jo offline/online mic sun sakta hai
+    private val wakeWords = listOf(
+        "wakeup", "wake up", "redox", "redux", "redoox", "redouts", "redoxx",
+        "red ox", "read ox", "red talks", "red box", "red docks", "re docks", "rodox", "ridox"
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        startForegroundNotification()
+        startForegroundNotification("Master, 'Wakeup Redox' sunne ke liye taiyar hoon.")
         tts = TextToSpeech(this, this)
         setupFloatingLogo()
-        setupSpeechRecognizer()
+        initVoskVoiceEngine()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "ACTION_WAKEUP") {
+            wakeUpRedox()
+        }
+        return START_STICKY
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts.language = Locale("hi", "IN")
-            startListening()
         }
     }
 
     private fun speak(text: String) {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
     }
+
+    private fun initVoskVoiceEngine() {
+        try {
+            val modelDir = File(filesDir, "vosk-model-small-en-in-0.4")
+            if (modelDir.exists()) {
+                voskModel = Model(modelDir.absolutePath)
+                val recognizer = Recognizer(voskModel, 16000.0f)
+                speechService = SpeechService(recognizer, 16000.0f)
+                speechService?.startListening(this)
+                updateNotification("Listening (Offline/Online Ready)...")
+            }
+        } catch (e: Exception) {
+            updateNotification("Voice Error: ${e.message}")
+        }
+    }
+
+    override fun onPartialResult(hypothesis: String?) {
+        if (hypothesis.isNullOrEmpty()) return
+        try {
+            val partial = JSONObject(hypothesis).optString("partial", "").lowercase(Locale.getDefault())
+            if (partial.isNotEmpty()) {
+                updateNotification("Sun raha hoon: $partial")
+                // Fast Wakeup check on partial result!
+                if (!isAwake && wakeWords.any { partial.contains(it) }) {
+                    wakeUpRedox()
+                }
+            }
+        } catch (e: Exception) {}
+    }
+
+    override fun onResult(hypothesis: String?) {
+        if (hypothesis.isNullOrEmpty()) return
+        try {
+            val text = JSONObject(hypothesis).optString("text", "").lowercase(Locale.getDefault())
+            if (text.isNotEmpty()) {
+                updateNotification("Suna: $text")
+                processCommand(text)
+            }
+        } catch (e: Exception) {}
+    }
+
+    override fun onFinalResult(hypothesis: String?) {
+        onResult(hypothesis)
+    }
+
+    override fun onError(exception: Exception?) {
+        updateNotification("Mic Restarting...")
+    }
+
+    override fun onTimeout() {}
 
     private fun setupFloatingLogo() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -156,60 +218,10 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun setupSpeechRecognizer() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) return
-
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        }
-
-        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-
-            override fun onError(error: Int) {
-                restartListeningDelayed()
-            }
-
-            override fun onResults(results: Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                if (!matches.isNullOrEmpty()) {
-                    val spokenText = matches[0].lowercase(Locale.getDefault())
-                    processCommand(spokenText)
-                }
-                restartListeningDelayed()
-            }
-
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-    }
-
-    private fun startListening() {
-        mainHandler.post {
-            try {
-                speechRecognizer?.startListening(speechIntent)
-            } catch (e: Exception) {
-                restartListeningDelayed()
-            }
-        }
-    }
-
-    private fun restartListeningDelayed() {
-        mainHandler.postDelayed({
-            startListening()
-        }, 600)
-    }
-
     private fun wakeUpRedox() {
         isAwake = true
         showLogo()
+        updateNotification("Active! Hukum kijiye Master...")
         val replies = listOf("Yes Master!", "Ji Master! Hukum kijiye.")
         speak(replies.random())
     }
@@ -217,39 +229,40 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener {
     private fun sleepRedox() {
         isAwake = false
         hideLogo()
+        updateNotification("Sleeping... Boliye 'Wakeup Redox'")
         speak("Goodnight Master, main sone ja raha hoon.")
     }
 
     private fun processCommand(cmd: String) {
-        // 1. WAKEUP COMMAND
-        if (cmd.contains("wakeup redox") || cmd.contains("wake up redox") || cmd.contains("wakeup redux") || cmd.contains("wake up redux")) {
-            wakeUpRedox()
+        // 1. SLEEP / OFF COMMANDS (Check sleep first so "Goodnight Redox" sleeps properly)
+        if (cmd.contains("so jao") || cmd.contains("goodnight") || cmd.contains("good night") || cmd.contains("subhratri") || cmd.contains("shubhratri")) {
+            sleepRedox()
             return
         }
 
-        // 2. SLEEP / OFF COMMANDS
-        if (cmd.contains("chalo redox so jao") || cmd.contains("goodnight redox") || cmd.contains("good night redox") || cmd.contains("subhratri") || cmd.contains("shubhratri")) {
-            sleepRedox()
+        // 2. WAKEUP COMMAND (Saare pronunciations supported)
+        if (wakeWords.any { cmd.contains(it) }) {
+            if (!isAwake) wakeUpRedox()
             return
         }
 
         if (!isAwake) return
 
         // 3. CLOSE CURRENT APP
-        if (cmd.contains("close app") || cmd.contains("app band karo") || cmd.contains("close this app") || cmd.contains("band karo") || cmd.contains("go home")) {
+        if (cmd.contains("close app") || cmd.contains("app band") || cmd.contains("close this") || cmd.contains("band karo") || cmd.contains("go home")) {
             val accService = RedoxAccessibilityService.instance
             if (accService != null) {
                 accService.closeCurrentApp()
                 speak("App band kar diya hai Master.")
             } else {
-                speak("Master, app band karne ke liye pehle Accessibility permission ON kijiye.")
+                speak("Master, pehle Accessibility permission ON kijiye.")
             }
             return
         }
 
         // 4. IN-APP TASKS (CLICK, TYPE, SCROLL, BACK)
-        if (cmd.startsWith("click ") || cmd.contains("par click karo")) {
-            val target = cmd.replace("click ", "").replace("par click karo", "").trim()
+        if (cmd.startsWith("click ") || cmd.contains("par click")) {
+            val target = cmd.replace("click ", "").replace("par click karo", "").replace("par click", "").trim()
             val clicked = RedoxAccessibilityService.instance?.clickTextOnScreen(target) ?: false
             if (clicked) speak("$target par click kar diya Master.")
             else speak("$target screen par nahi mila Master.")
@@ -292,12 +305,12 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener {
         }
 
         // 7. MUSIC PAUSE / RESUME
-        if (cmd.contains("pause music") || cmd.contains("gaana roko") || cmd.contains("stop music") || cmd.contains("pause video")) {
+        if (cmd.contains("pause") || cmd.contains("gaana roko") || cmd.contains("stop music")) {
             controlMedia(KeyEvent.KEYCODE_MEDIA_PAUSE)
             speak("Pause kar diya hai Master.")
             return
         }
-        if (cmd.contains("resume music") || cmd.contains("play music") || cmd.contains("gaana chalao") || cmd.contains("resume video")) {
+        if (cmd.contains("resume") || cmd.contains("play music") || cmd.contains("gaana chalao")) {
             controlMedia(KeyEvent.KEYCODE_MEDIA_PLAY)
             speak("Play kar diya hai Master.")
             return
@@ -310,6 +323,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener {
                 .replace("google search", "")
                 .replace("search", "")
                 .replace("google", "")
+                .replace("on", "")
                 .trim()
             if (query.isNotEmpty()) {
                 searchOnGoogle(query)
@@ -410,15 +424,24 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener {
         audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
     }
 
-    private fun startForegroundNotification() {
+    private fun updateNotification(text: String) {
+        val notification = NotificationCompat.Builder(this, "redox_voice_channel")
+            .setContentTitle("Redox AI")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(1, notification)
+    }
+
+    private fun startForegroundNotification(text: String) {
         val channelId = "redox_voice_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(channelId, "Redox Voice Service", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Redox AI Listening")
-            .setContentText("Master, main 'Wakeup Redox' sunne ke liye taiyar hoon.")
+            .setContentTitle("Redox AI")
+            .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -426,11 +449,14 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        speechRecognizer?.destroy()
+        speechService?.stop()
+        speechService?.shutdown()
+        voskModel?.close()
         tts.stop()
         tts.shutdown()
         hideLogo()
         super.onDestroy()
     }
 }
+
 
