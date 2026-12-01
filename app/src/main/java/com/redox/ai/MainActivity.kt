@@ -15,7 +15,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.File
+import java.io.FileOutputStream
+import java.net.URL
 import java.util.*
+import java.util.zip.ZipInputStream
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
@@ -48,8 +53,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val title = TextView(this).apply {
-            text = "🤖 REDOX AI - Phase 2 (Full App Control)"
-            textSize = 21f
+            text = "🤖 REDOX AI - Phase 2 (Vosk Offline Engine)"
+            textSize = 20f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 20)
         }
@@ -81,14 +86,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val btnStartVoice = Button(this).apply {
-            text = "3. Redox Voice Background ON Karein"
+            text = "3. Redox Voice Engine ON Karein"
             setOnClickListener {
-                checkPermissionsAndStart()
+                checkPermissionsAndPrepareModel()
+            }
+        }
+
+        val btnDirectWakeup = Button(this).apply {
+            text = "4. Direct Wakeup (Screen Par Logo Layein)"
+            setOnClickListener {
+                val intent = Intent(this@MainActivity, FloatingLogoService::class.java).apply {
+                    action = "ACTION_WAKEUP"
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+                statusText.text = "Status: Awake! Logo screen par hai"
             }
         }
 
         val btnStopVoice = Button(this).apply {
-            text = "4. Redox Sleep Mode (OFF)"
+            text = "5. Redox Sleep Mode (OFF)"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, FloatingLogoService::class.java))
                 statusText.text = "Status: Sleeping... Goodnight Master"
@@ -119,13 +139,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val commandsGuide = TextView(this).apply {
-            text = "\n🗣️ Naye Voice Commands:\n" +
+            text = "\n🗣️ Voice Commands (Bina Beep ke 24/7 Sunega):\n" +
                     "• ON: 'Wakeup Redox'\n" +
                     "• OFF: 'Goodnight Redox' / 'Chalo Redox So jaoo ab' / 'Subhratri'\n" +
                     "• App Open: 'Open WhatsApp' / 'Instagram kholo' / 'Camera open karo'\n" +
                     "• App Close: 'Close app' / 'App band karo'\n" +
-                    "• In-App Task: 'Click [button name]' / 'Type [text]' / 'Scroll down' / 'Go back'\n" +
-                    "• YouTube Video: 'YouTube par [koi bhi video/topic] chalao'\n" +
+                    "• In-App Task: 'Click [button]' / 'Type [text]' / 'Scroll down' / 'Go back'\n" +
+                    "• YouTube Video: 'YouTube par [video/topic] chalao'\n" +
                     "• Spotify: 'Play [song] on Spotify'\n" +
                     "• Google: 'Google par search karo [topic]'"
             textSize = 13f
@@ -137,6 +157,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         layout.addView(btnSelectLogo)
         layout.addView(btnAccessibility)
         layout.addView(btnStartVoice)
+        layout.addView(btnDirectWakeup)
         layout.addView(btnStopVoice)
         layout.addView(memoryLabel)
         layout.addView(memoryInput)
@@ -147,7 +168,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         setContentView(scrollView)
     }
 
-    private fun checkPermissionsAndStart() {
+    private fun checkPermissionsAndPrepareModel() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
             return
@@ -160,14 +181,63 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
 
+        val modelDir = File(filesDir, "vosk-model-small-en-in-0.4")
+        if (modelDir.exists() && File(modelDir, "am/final.mdl").exists()) {
+            startRedoxService()
+        } else {
+            statusText.text = "Status: Downloading Offline Voice Brain (40MB)... Ek minute rukein Master"
+            speak("Master, pehli baar apna offline voice brain download kar raha hoon, ek minute rukiye.")
+            downloadAndExtractModel(modelDir)
+        }
+    }
+
+    private fun downloadAndExtractModel(targetDir: File) {
+        thread {
+            try {
+                val zipFile = File(cacheDir, "vosk_model.zip")
+                val url = URL("https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip")
+                url.openStream().use { input ->
+                    FileOutputStream(zipFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                ZipInputStream(zipFile.inputStream()).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val newFile = File(filesDir, entry.name)
+                        if (entry.isDirectory) {
+                            newFile.mkdirs()
+                        } else {
+                            newFile.parentFile?.mkdirs()
+                            FileOutputStream(newFile).use { fos ->
+                                zis.copyTo(fos)
+                            }
+                        }
+                        entry = zis.nextEntry
+                    }
+                }
+                zipFile.delete()
+                runOnUiThread {
+                    startRedoxService()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.text = "Error: Internet check karein aur dubara dabayein (${e.message})"
+                    speak("Master, voice brain download nahi ho paya, internet check kijiye.")
+                }
+            }
+        }
+    }
+
+    private fun startRedoxService() {
         val serviceIntent = Intent(this, FloatingLogoService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent)
         } else {
             startService(serviceIntent)
         }
-        statusText.text = "Status: Listening in Background! Boliye 'Wakeup Redox'"
-        speak("Background mode active hai Master. Mujhe bulane ke liye Wakeup Redox bolein.")
+        statusText.text = "Status: Active! Boliye 'Wakeup Redox'"
+        speak("Voice Engine taiyar hai Master! Mujhe bulane ke liye Wakeup Redox bolein.")
     }
 
     override fun onInit(status: Int) {
@@ -198,4 +268,5 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onDestroy()
     }
 }
+
 
