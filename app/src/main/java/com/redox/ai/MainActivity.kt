@@ -53,7 +53,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val title = TextView(this).apply {
-            text = "🤖 REDOX AI - Phase 3 (Gemini AI Brain)"
+            text = "🤖 REDOX AI - By Cyprus Coder"
             textSize = 20f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 20)
@@ -119,13 +119,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val prefs = getSharedPreferences("RedoxPrefs", MODE_PRIVATE)
 
         val apiLabel = TextView(this).apply {
-            text = "\n🔑 Gemini AI Brain API Key (Natural Samajh Ke Liye):"
+            text = "\n🔑 Gemini AI Brain API Key:"
             textSize = 15f
             setPadding(0, 25, 0, 10)
         }
 
         val apiKeyInput = EditText(this).apply {
-            hint = "Yahan apni Free Gemini API Key paste karein (AIza...)..."
+            hint = "Yahan apni Gemini API Key paste karein..."
             setText(prefs.getString("gemini_api_key", ""))
             setSingleLine(true)
         }
@@ -139,6 +139,30 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
+        val qaLabel = TextView(this).apply {
+            text = "\n🎯 Custom Sawal-Jawab Set Karein (Q&A Training):"
+            textSize = 15f
+            setPadding(0, 25, 0, 10)
+        }
+
+        val defaultQA = "Sawal: Tumhe kisne banaya hai? -> Jawab: Mujhe mere Master Cyprus Coder ne banaya hai, jinka asli naam Ram Dwivedi hai.\n" +
+                "Sawal: Tumhare boss kaun hain? -> Jawab: Mere boss Cyprus Coder Ram Dwivedi hain."
+
+        val qaInput = EditText(this).apply {
+            hint = "Har line mein likhein:\nSawal: [Aapka Sawal] -> Jawab: [Redox Ka Jawab]"
+            setText(prefs.getString("custom_qa", defaultQA))
+            minLines = 4
+        }
+
+        val btnSaveQA = Button(this).apply {
+            text = "Save Custom Sawal-Jawab"
+            setOnClickListener {
+                prefs.edit().putString("custom_qa", qaInput.text.toString()).apply()
+                Toast.makeText(this@MainActivity, "Custom Answers Saved Master!", Toast.LENGTH_SHORT).show()
+                speak("Ji Master, maine aapke set kiye hue saare jawab yaad kar liye hain.")
+            }
+        }
+
         val memoryLabel = TextView(this).apply {
             text = "\n🧠 Master Ke Baare Mein Jaankari (Memory):"
             textSize = 15f
@@ -147,7 +171,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         val memoryInput = EditText(this).apply {
             hint = "Apne baare mein likhein (Naam, pasand, kaam, city)..."
-            setText(prefs.getString("master_memory", ""))
+            setText(prefs.getString("master_memory", "Master ka naam Ram Dwivedi hai aur unka coder name Cyprus Coder hai."))
             minLines = 2
         }
 
@@ -160,16 +184,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        val commandsGuide = TextView(this).apply {
-            text = "\n🗣️ Special Commands:\n" +
-                    "• Wakeup: 'Wakeup Redox' (ya Floating Logo par tap karein)\n" +
-                    "• Sleep (Logo hatane ke liye): 'Goodnight Redox' / 'Chalo Redox So jaoo ab'\n" +
-                    "• Complete Shutdown (Background se bhi band): 'Operation Shutdown Redox'\n" +
-                    "• Natural Baat: 'WhatsApp khol do', 'YouTube par Harry chalao', 'Mummy ko call lagao', 'Subah 7 baje ka alarm laga do', 'Last Night on Earth par tap karo'"
-            textSize = 13f
-            setPadding(0, 25, 0, 20)
-        }
-
         layout.addView(title)
         layout.addView(statusText)
         layout.addView(btnSelectLogo)
@@ -180,10 +194,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         layout.addView(apiLabel)
         layout.addView(apiKeyInput)
         layout.addView(btnSaveApi)
+        layout.addView(qaLabel)
+        layout.addView(qaInput)
+        layout.addView(btnSaveQA)
         layout.addView(memoryLabel)
         layout.addView(memoryInput)
         layout.addView(btnSaveMemory)
-        layout.addView(commandsGuide)
 
         scrollView.addView(layout)
         setContentView(scrollView)
@@ -295,6 +311,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onDestroy()
     }
 }
+
 
 
 
