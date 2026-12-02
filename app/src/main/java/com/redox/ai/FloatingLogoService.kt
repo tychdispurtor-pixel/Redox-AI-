@@ -1,13 +1,11 @@
 package com.redox.ai
 
 import android.app.*
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioManager
 import android.net.Uri
 import android.os.*
 import android.provider.AlarmClock
@@ -92,8 +90,8 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     }
 
     private fun speak(text: String, utteranceId: String? = null) {
-        val params = Bundle()
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        val bundle = Bundle()
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, bundle, utteranceId)
     }
 
     private fun initVoskWakeWordEngine() {
@@ -110,7 +108,6 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         }
     }
 
-    // Vosk sirf Wakeup aur Sleep/Shutdown pakadne ke liye chalega
     override fun onPartialResult(hypothesis: String?) {
         if (hypothesis.isNullOrEmpty() || isHighAccuracyListening) return
         try {
@@ -143,7 +140,6 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     override fun onError(exception: Exception?) {}
     override fun onTimeout() {}
 
-    // High-Accuracy Google Hindi+English Speech Recognizer (Jab Redox Awake ho)
     private fun startHighAccuracyListening() {
         if (!isAwake) return
         try {
@@ -155,7 +151,6 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                putExtra(RecognizerIntent.EXTRA_EXTRA_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
 
@@ -170,7 +165,6 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
                 override fun onError(error: Int) {
                     isHighAccuracyListening = false
                     if (isAwake) {
-                        // Agar kuch nahi bola toh wapas background mein continue listen karein
                         Handler(Looper.getMainLooper()).postDelayed({
                             if (isAwake) startHighAccuracyListening()
                         }, 600)
@@ -231,7 +225,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     private fun handleSmartCommand(rawText: String) {
         val cmd = rawText.lowercase(Locale.getDefault())
 
-        // 1. OPERATION SHUTDOWN REDOX (Complete OFF)
+        // 1. OPERATION SHUTDOWN REDOX
         if (cmd.contains("operation shutdown") || (cmd.contains("shutdown") && (cmd.contains("redox") || cmd.contains("redux") || cmd.contains("redoxx")))) {
             operationShutdownRedox()
             return
@@ -248,7 +242,6 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         if (apiKey.isNotEmpty()) {
             askGeminiBrain(rawText, apiKey)
         } else {
-            // Fallback agar API key nahi dali hai
             executeLocalFallback(cmd)
         }
     }
@@ -418,7 +411,6 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     private fun makePhoneCall(target: String) {
         var number = target.filter { it.isDigit() || it == '+' }
         if (number.length < 5) {
-            // Contacts mein naam se number dhundhein
             val cursor = contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
@@ -465,7 +457,19 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(intent)
-        } catch (e: Ex
+        } catch (e: Exception) {
+            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/$songName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(webIntent)
+        }
+    }
+
+    private fun playOnYouTube(query: String) {
+        val intent = Intent(Intent.ACTION_SEARCH).apply {
+            setPackage("com.google.android.youtube")
+            putExtra("query", query)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TAS
     
 
 
