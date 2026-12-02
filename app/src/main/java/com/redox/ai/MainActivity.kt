@@ -118,7 +118,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         val prefs = getSharedPreferences("RedoxPrefs", MODE_PRIVATE)
 
-        // Gemini AI Brain API Key Box
         val apiLabel = TextView(this).apply {
             text = "\n🔑 Gemini AI Brain API Key (Natural Samajh Ke Liye):"
             textSize = 15f
@@ -128,7 +127,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val apiKeyInput = EditText(this).apply {
             hint = "Yahan apni Free Gemini API Key paste karein (AIza...)..."
             setText(prefs.getString("gemini_api_key", ""))
-            singleLine = true
+            setSingleLine(true)
         }
 
         val btnSaveApi = Button(this).apply {
@@ -296,6 +295,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         super.onDestroy()
     }
 }
+
 
 
 
