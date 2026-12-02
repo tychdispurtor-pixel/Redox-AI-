@@ -215,10 +215,11 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         val memory = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("master_memory", "") ?: ""
         thread {
             try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-goog-api-key", apiKey)
                     doOutput = true
                 }
                 val prompt = "You are REDOX, an Android AI assistant for Master. Memory: $memory. User said: \"$userCommand\". Reply ONLY valid JSON: {\"action\":\"OPEN_APP|CLOSE_APP|YOUTUBE|SPOTIFY|GOOGLE_SEARCH|CLICK_TEXT|TYPE_TEXT|SCROLL_DOWN|SCROLL_UP|GO_BACK|CALL|ALARM|SPEAK_ONLY\",\"target\":\"value\",\"reply\":\"Short Hinglish reply to Master\"}"
@@ -235,8 +236,9 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
                         performAiAction(actionJson.optString("action", "SPEAK_ONLY"), actionJson.optString("target", ""), actionJson.optString("reply", "Ji Master!"))
                     }
                 } else {
+                    val errText = conn.errorStream?.bufferedReader()?.readText() ?: ""
                     Handler(Looper.getMainLooper()).post {
-                        updateNotification("API Error $code")
+                        updateNotification("API Error $code: $errText")
                         executeLocalFallback(userCommand.lowercase(Locale.getDefault()))
                     }
                 }
@@ -390,6 +392,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     }
 }
 // END OF FILE
+        
 
     
 
