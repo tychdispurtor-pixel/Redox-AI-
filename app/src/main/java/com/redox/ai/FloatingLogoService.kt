@@ -62,9 +62,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "ACTION_WAKEUP") {
-            wakeUpRedox()
-        }
+        if (intent?.action == "ACTION_WAKEUP") wakeUpRedox()
         return START_STICKY
     }
 
@@ -74,14 +72,9 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == "LISTEN_AFTER_SPEAK" && isAwake) {
-                        Handler(Looper.getMainLooper()).post {
-                            startHighAccuracyListening()
-                        }
-                    } else if (utteranceId == "SHUTDOWN_NOW") {
-                        Handler(Looper.getMainLooper()).post {
-                            stopSelf()
-                        }
+                    Handler(Looper.getMainLooper()).post {
+                        if (utteranceId == "LISTEN_AFTER_SPEAK" && isAwake) startHighAccuracyListening()
+                        else if (utteranceId == "SHUTDOWN_NOW") stopSelf()
                     }
                 }
                 override fun onError(utteranceId: String?) {}
@@ -90,8 +83,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     }
 
     private fun speak(text: String, utteranceId: String? = null) {
-        val bundle = Bundle()
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, bundle, utteranceId)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), utteranceId)
     }
 
     private fun initVoskWakeWordEngine() {
@@ -99,8 +91,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
             val modelDir = File(filesDir, "vosk-model-small-en-in-0.4")
             if (modelDir.exists()) {
                 voskModel = Model(modelDir.absolutePath)
-                val recognizer = Recognizer(voskModel, 16000.0f)
-                voskService = SpeechService(recognizer, 16000.0f)
+                voskService = SpeechService(Recognizer(voskModel, 16000.0f), 16000.0f)
                 voskService?.startListening(this)
             }
         } catch (e: Exception) {
@@ -112,11 +103,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         if (hypothesis.isNullOrEmpty() || isHighAccuracyListening) return
         try {
             val partial = JSONObject(hypothesis).optString("partial", "").lowercase(Locale.getDefault())
-            if (partial.isNotEmpty()) {
-                if (!isAwake && wakeWords.any { partial.contains(it) }) {
-                    wakeUpRedox()
-                }
-            }
+            if (!isAwake && partial.isNotEmpty() && wakeWords.any { partial.contains(it) }) wakeUpRedox()
         } catch (e: Exception) {}
     }
 
@@ -127,9 +114,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
             if (text.isNotEmpty()) {
                 if (text.contains("operation shutdown") || (text.contains("shutdown") && text.contains("redox"))) {
                     operationShutdownRedox()
-                    return
-                }
-                if (wakeWords.any { text.contains(it) }) {
+                } else if (wakeWords.any { text.contains(it) }) {
                     wakeUpRedox()
                 }
             }
@@ -145,50 +130,34 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         try {
             voskService?.stop()
             isHighAccuracyListening = true
-
             androidRecognizer?.destroy()
             androidRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
-
             androidRecognizer?.setRecognitionListener(object : AndroidRecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    updateNotification("🎙️ Boliye Master, main sun raha hoon...")
-                }
+                override fun onReadyForSpeech(params: Bundle?) { updateNotification("🎙️ Boliye Master...") }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onError(error: Int) {
                     isHighAccuracyListening = false
-                    if (isAwake) {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            if (isAwake) startHighAccuracyListening()
-                        }, 600)
-                    } else {
-                        voskService?.startListening(this@FloatingLogoService)
-                    }
+                    if (isAwake) Handler(Looper.getMainLooper()).postDelayed({ if (isAwake) startHighAccuracyListening() }, 600)
+                    else voskService?.startListening(this@FloatingLogoService)
                 }
-
                 override fun onResults(results: Bundle?) {
                     isHighAccuracyListening = false
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val spokenText = matches?.firstOrNull() ?: ""
+                    val spokenText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
                     if (spokenText.isNotEmpty()) {
                         updateNotification("Master: $spokenText")
                         handleSmartCommand(spokenText)
-                    } else if (isAwake) {
-                        startHighAccuracyListening()
-                    }
+                    } else if (isAwake) startHighAccuracyListening()
                 }
-
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
             })
-
             androidRecognizer?.startListening(intent)
         } catch (e: Exception) {
             isHighAccuracyListening = false
@@ -200,8 +169,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         isAwake = true
         showLogo()
         updateNotification("Active! Hukum kijiye Master...")
-        val replies = listOf("Yes Master!", "Ji Master! Hukum kijiye.")
-        speak(replies.random(), "LISTEN_AFTER_SPEAK")
+        speak(listOf("Yes Master!", "Ji Master! Hukum kijiye.").random(), "LISTEN_AFTER_SPEAK")
     }
 
     private fun sleepRedox() {
@@ -224,92 +192,43 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
 
     private fun handleSmartCommand(rawText: String) {
         val cmd = rawText.lowercase(Locale.getDefault())
-
-        // 1. OPERATION SHUTDOWN REDOX
         if (cmd.contains("operation shutdown") || (cmd.contains("shutdown") && (cmd.contains("redox") || cmd.contains("redux") || cmd.contains("redoxx")))) {
             operationShutdownRedox()
             return
         }
-
-        // 2. SLEEP / GOODNIGHT
-        if (cmd.contains("so jao") || cmd.contains("goodnight") || cmd.contains("good night") || cmd.contains("subhratri") || cmd.contains("shubhratri")) {
+        if (cmd.contains("so jao") || cmd.contains("goodnight") || cmd.contains("good night") || cmd.contains("subhratri")) {
             sleepRedox()
             return
         }
-
-        // 3. GEMINI AI BRAIN CHECK
         val apiKey = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("gemini_api_key", "") ?: ""
-        if (apiKey.isNotEmpty()) {
-            askGeminiBrain(rawText, apiKey)
-        } else {
-            executeLocalFallback(cmd)
-        }
+        if (apiKey.isNotEmpty()) askGeminiBrain(rawText, apiKey)
+        else executeLocalFallback(cmd)
     }
 
     private fun askGeminiBrain(userCommand: String, apiKey: String) {
         updateNotification("🧠 Redox AI soch raha hai...")
         val memory = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("master_memory", "") ?: ""
-
         thread {
             try {
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
-                val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.doOutput = true
-
-                val systemPrompt = """
-                    You are REDOX, a personal Android AI assistant for your 'Master'.
-                    Master's Memory: $memory
-                    User spoke (Hindi/English/Hinglish): "$userCommand"
-                    
-                    Understand the user's intent and reply ONLY with a valid JSON object (no markdown, no extra text) in this exact format:
-                    {
-                      "action": "OPEN_APP | CLOSE_APP | YOUTUBE | SPOTIFY | GOOGLE_SEARCH | CLICK_TEXT | TYPE_TEXT | SCROLL_DOWN | SCROLL_UP | GO_BACK | CALL | ALARM | SPEAK_ONLY",
-                      "target": "app name / song or video query / search query / button text / text to type / contact name or number / time HH:MM",
-                      "reply": "Short natural Hinglish reply addressing user as Master"
-                    }
-                    Examples:
-                    - "WhatsApp khol do" -> {"action":"OPEN_APP","target":"whatsapp","reply":"WhatsApp open kar raha hoon Master."}
-                    - "YouTube par Harry chalao" -> {"action":"YOUTUBE","target":"Harry","reply":"YouTube par Harry chala raha hoon Master."}
-                    - "Last Night on Earth par tap karo" -> {"action":"CLICK_TEXT","target":"Last Night on Earth","reply":"Last Night on Earth par click kar diya Master."}
-                    - "Subah 7 baje ka alarm laga do" -> {"action":"ALARM","target":"07:00","reply":"Subah 7 baje ka alarm laga diya hai Master."}
-                    - "Mummy ko call lagao" -> {"action":"CALL","target":"Mummy","reply":"Mummy ko call laga raha hoon Master."}
-                """.trimIndent()
-
-                val body = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().apply {
-                            put("text", systemPrompt)
-                        }))
-                    }))
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
                 }
-
+                val prompt = "You are REDOX, an Android AI assistant for Master. Memory: $memory. User said: \"$userCommand\". Reply ONLY valid JSON: {\"action\":\"OPEN_APP|CLOSE_APP|YOUTUBE|SPOTIFY|GOOGLE_SEARCH|CLICK_TEXT|TYPE_TEXT|SCROLL_DOWN|SCROLL_UP|GO_BACK|CALL|ALARM|SPEAK_ONLY\",\"target\":\"value\",\"reply\":\"Short Hinglish reply to Master\"}"
+                val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
 
-                val responseText = conn.inputStream.bufferedReader().readText()
-                val jsonResponse = JSONObject(responseText)
-                var aiText = jsonResponse.getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-
-                aiText = aiText.replace("```json", "").replace("```", "").trim()
+                val res = JSONObject(conn.inputStream.bufferedReader().readText())
+                val aiText = res.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text").replace("```json", "").replace("```", "").trim()
                 val actionJson = JSONObject(aiText)
 
-                val action = actionJson.optString("action", "SPEAK_ONLY")
-                val target = actionJson.optString("target", "")
-                val reply = actionJson.optString("reply", "Ji Master!")
-
                 Handler(Looper.getMainLooper()).post {
-                    performAiAction(action, target, reply)
+                    performAiAction(actionJson.optString("action", "SPEAK_ONLY"), actionJson.optString("target", ""), actionJson.optString("reply", "Ji Master!"))
                 }
             } catch (e: Exception) {
-                Handler(Looper.getMainLooper()).post {
-                    executeLocalFallback(userCommand.lowercase(Locale.getDefault()))
-                }
+                Handler(Looper.getMainLooper()).post { executeLocalFallback(userCommand.lowercase(Locale.getDefault())) }
             }
         }
     }
@@ -317,89 +236,40 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     private fun performAiAction(action: String, target: String, reply: String) {
         when (action) {
             "OPEN_APP" -> openAnyAppByName(target.lowercase(Locale.getDefault()), reply)
-            "CLOSE_APP" -> {
-                RedoxAccessibilityService.instance?.closeCurrentApp()
-                speak(reply, "LISTEN_AFTER_SPEAK")
-            }
-            "YOUTUBE" -> {
-                speak(reply, "LISTEN_AFTER_SPEAK")
-                playOnYouTube(target)
-            }
-            "SPOTIFY" -> {
-                speak(reply, "LISTEN_AFTER_SPEAK")
-                playOnSpotify(target)
-            }
-            "GOOGLE_SEARCH" -> {
-                speak(reply, "LISTEN_AFTER_SPEAK")
-                searchOnGoogle(target)
-            }
+            "CLOSE_APP" -> { RedoxAccessibilityService.instance?.closeCurrentApp(); speak(reply, "LISTEN_AFTER_SPEAK") }
+            "YOUTUBE" -> { speak(reply, "LISTEN_AFTER_SPEAK"); openUri("https://www.youtube.com/results?search_query=$target", "com.google.android.youtube", target) }
+            "SPOTIFY" -> { speak(reply, "LISTEN_AFTER_SPEAK"); openUri("spotify:search:$target", null, null) }
+            "GOOGLE_SEARCH" -> { speak(reply, "LISTEN_AFTER_SPEAK"); openUri("https://www.google.com/search?q=$target", null, null) }
             "CLICK_TEXT" -> {
-                val clicked = RedoxAccessibilityService.instance?.clickTextOnScreen(target) ?: false
-                if (clicked) speak(reply, "LISTEN_AFTER_SPEAK")
-                else speak("Master, screen par $target nahi mila.", "LISTEN_AFTER_SPEAK")
+                val ok = RedoxAccessibilityService.instance?.clickTextOnScreen(target) ?: false
+                speak(if (ok) reply else "Master, screen par $target nahi mila.", "LISTEN_AFTER_SPEAK")
             }
-            "TYPE_TEXT" -> {
-                RedoxAccessibilityService.instance?.typeTextInFocusedField(target)
-                speak(reply, "LISTEN_AFTER_SPEAK")
-            }
-            "SCROLL_DOWN" -> {
-                RedoxAccessibilityService.instance?.scrollScreen(true)
-                speak(reply, "LISTEN_AFTER_SPEAK")
-            }
-            "SCROLL_UP" -> {
-                RedoxAccessibilityService.instance?.scrollScreen(false)
-                speak(reply, "LISTEN_AFTER_SPEAK")
-            }
-            "GO_BACK" -> {
-                RedoxAccessibilityService.instance?.goBack()
-                speak(reply, "LISTEN_AFTER_SPEAK")
-            }
-            "CALL" -> {
-                speak(reply)
-                makePhoneCall(target)
-            }
-            "ALARM" -> {
-                speak(reply, "LISTEN_AFTER_SPEAK")
-                setAlarm(target)
-            }
+            "TYPE_TEXT" -> { RedoxAccessibilityService.instance?.typeTextInFocusedField(target); speak(reply, "LISTEN_AFTER_SPEAK") }
+            "SCROLL_DOWN" -> { RedoxAccessibilityService.instance?.scrollScreen(true); speak(reply, "LISTEN_AFTER_SPEAK") }
+            "SCROLL_UP" -> { RedoxAccessibilityService.instance?.scrollScreen(false); speak(reply, "LISTEN_AFTER_SPEAK") }
+            "GO_BACK" -> { RedoxAccessibilityService.instance?.goBack(); speak(reply, "LISTEN_AFTER_SPEAK") }
+            "CALL" -> { speak(reply); makePhoneCall(target) }
+            "ALARM" -> { speak(reply, "LISTEN_AFTER_SPEAK"); setAlarm(target) }
             else -> speak(reply, "LISTEN_AFTER_SPEAK")
         }
     }
 
     private fun executeLocalFallback(cmd: String) {
         when {
-            cmd.contains("close") || cmd.contains("band") -> {
-                RedoxAccessibilityService.instance?.closeCurrentApp()
-                speak("App band kar diya Master.", "LISTEN_AFTER_SPEAK")
-            }
-            cmd.contains("open") || cmd.contains("kholo") -> {
-                val appName = cmd.replace("open", "").replace("kholo", "").replace("karo", "").trim()
-                openAnyAppByName(appName, "$appName open kar raha hoon Master.")
-            }
-            cmd.contains("youtube") -> {
-                val q = cmd.replace("youtube", "").replace("par", "").replace("chalao", "").replace("play", "").trim()
-                speak("YouTube par $q chala raha hoon Master.", "LISTEN_AFTER_SPEAK")
-                playOnYouTube(q)
-            }
-            cmd.contains("spotify") -> {
-                val q = cmd.replace("spotify", "").replace("par", "").replace("chalao", "").replace("play", "").trim()
-                speak("Spotify par $q chala raha hoon Master.", "LISTEN_AFTER_SPEAK")
-                playOnSpotify(q)
-            }
-            else -> speak("Master, mujhe samajhne ke liye app mein Gemini API Key save kijiye.", "LISTEN_AFTER_SPEAK")
+            cmd.contains("close") || cmd.contains("band") -> { RedoxAccessibilityService.instance?.closeCurrentApp(); speak("App band kar diya Master.", "LISTEN_AFTER_SPEAK") }
+            cmd.contains("open") || cmd.contains("kholo") -> openAnyAppByName(cmd.replace("open", "").replace("kholo", "").replace("karo", "").trim(), "Open kar raha hoon Master.")
+            else -> speak("Master, app mein Gemini API Key save kijiye.", "LISTEN_AFTER_SPEAK")
         }
     }
 
     private fun openAnyAppByName(appName: String, successReply: String) {
         val pm = packageManager
-        val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-        for (appInfo in packages) {
-            val label = pm.getApplicationLabel(appInfo).toString().lowercase(Locale.getDefault())
+        for (app in pm.getInstalledApplications(PackageManager.GET_META_DATA)) {
+            val label = pm.getApplicationLabel(app).toString().lowercase(Locale.getDefault())
             if (label.contains(appName) || appName.contains(label)) {
-                val launchIntent = pm.getLaunchIntentForPackage(appInfo.packageName)
-                if (launchIntent != null) {
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launchIntent)
+                pm.getLaunchIntentForPackage(app.packageName)?.let {
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(it)
                     speak(successReply, "LISTEN_AFTER_SPEAK")
                     return
                 }
@@ -408,68 +278,93 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         speak("Master, mujhe $appName app phone mein nahi mila.", "LISTEN_AFTER_SPEAK")
     }
 
+    private fun openUri(uriStr: String, pkg: String?, ytQuery: String?) {
+        try {
+            if (pkg != null && ytQuery != null) {
+                startActivity(Intent(Intent.ACTION_SEARCH).apply { setPackage(pkg); putExtra("query", ytQuery); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            }
+        } catch (e: Exception) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) } catch (ex: Exception) {}
+        }
+    }
+
     private fun makePhoneCall(target: String) {
         var number = target.filter { it.isDigit() || it == '+' }
         if (number.length < 5) {
-            val cursor = contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                null, null, null
-            )
-            cursor?.use {
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use {
                 while (it.moveToNext()) {
-                    val name = it.getString(0)?.lowercase(Locale.getDefault()) ?: ""
-                    if (name.contains(target.lowercase(Locale.getDefault()))) {
-                        number = it.getString(1)
-                        break
+                    if (it.getString(0)?.lowercase(Locale.getDefault())?.contains(target.lowercase(Locale.getDefault())) == true) {
+                        number = it.getString(1); break
                     }
                 }
             }
         }
-        if (number.isNotEmpty()) {
-            val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        } else {
-            speak("Master, contacts mein $target ka number nahi mila.", "LISTEN_AFTER_SPEAK")
-        }
+        if (number.isNotEmpty()) startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:$number")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        else speak("Master, contacts mein $target ka number nahi mila.", "LISTEN_AFTER_SPEAK")
     }
 
     private fun setAlarm(timeStr: String) {
         try {
             val parts = timeStr.split(":")
-            val hour = parts[0].toInt()
-            val minute = if (parts.size > 1) parts[1].toInt() else 0
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, hour)
-                putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            startActivity(Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, parts[0].toInt())
+                putExtra(AlarmClock.EXTRA_MINUTES, if (parts.size > 1) parts[1].toInt() else 0)
                 putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
+            })
         } catch (e: Exception) {}
     }
 
-    private fun playOnSpotify(songName: String) {
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:$songName")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        } catch (e: Exception) {
-            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/$songName")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(webIntent)
+    private fun setupFloatingLogo() {
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        floatingView = ImageView(this).apply {
+            val savedUri = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("custom_logo_uri", null)
+            if (savedUri != null) { try { setImageURI(Uri.parse(savedUri)) } catch (e: Exception) { setImageResource(android.R.drawable.ic_btn_speak_now) } }
+            else setImageResource(android.R.drawable.ic_btn_speak_now)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#1E1E2E")); setStroke(6, Color.parseColor("#00E5FF")) }
+            setPadding(20, 20, 20, 20)
+            scaleType = ImageView.ScaleType.CENTER_CROP
         }
+        val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+        params = WindowManager.LayoutParams(150, 150, flag, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 100; y = 300 }
+        floatingView.setOnTouchListener(object : View.OnTouchListener {
+            var ix = 0; var iy = 0; var itx = 0f; var ity = 0f
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> { ix = params.x; iy = params.y; itx = e.rawX; ity = e.rawY; return true }
+                    MotionEvent.ACTION_MOVE -> { params.x = ix + (e.rawX - itx).toInt(); params.y = iy + (e.rawY - ity).toInt(); windowManager.updateViewLayout(floatingView, params); return true }
+                    MotionEvent.ACTION_UP -> { if (Math.abs(e.rawX - itx) < 10 && Math.abs(e.rawY - ity) < 10) wakeUpRedox(); return true }
+                }
+                return false
+            }
+        })
     }
 
-    private fun playOnYouTube(query: String) {
-        val intent = Intent(Intent.ACTION_SEARCH).apply {
-            setPackage("com.google.android.youtube")
-            putExtra("query", query)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TAS
+    private fun showLogo() { if (!isLogoAdded) try { windowManager.addView(floatingView, params); isLogoAdded = true } catch (e: Exception) {} }
+    private fun hideLogo() { if (isLogoAdded) try { windowManager.removeView(floatingView); isLogoAdded = false } catch (e: Exception) {} }
+
+    private fun updateNotification(text: String) {
+        val n = NotificationCompat.Builder(this, "redox_voice_channel").setContentTitle("Redox AI").setContentText(text).setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
+        getSystemService(NotificationManager::class.java).notify(1, n)
+    }
+
+    private fun startForegroundNotification(text: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("redox_voice_channel", "Redox Voice Service", NotificationManager.IMPORTANCE_LOW))
+        }
+        val n = NotificationCompat.Builder(this, "redox_voice_channel").setContentTitle("Redox AI").setContentText(text).setSmallIcon(android.R.drawable.ic_btn_speak_now).build()
+        startForeground(1, n)
+    }
+
+    override fun onDestroy() {
+        voskService?.stop(); voskService?.shutdown(); voskModel?.close(); androidRecognizer?.destroy(); tts.stop(); tts.shutdown(); hideLogo()
+        super.onDestroy()
+    }
+}
+// END OF FILE
+
     
 
 
