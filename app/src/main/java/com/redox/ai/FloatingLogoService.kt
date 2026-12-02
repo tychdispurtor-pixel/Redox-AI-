@@ -203,8 +203,6 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
         val apiKey = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("gemini_api_key", "")?.trim() ?: ""
         if (apiKey.startsWith("AIza") || apiKey.startsWith("AQ.")) {
             askGeminiBrain(rawText, apiKey)
-        } else if (apiKey.isNotEmpty()) {
-            speak("Master, API key adhoori paste hui hai, AQ ya AIzaSy se shuru hone wali poori key paste kijiye.", "LISTEN_AFTER_SPEAK")
         } else {
             executeLocalFallback(cmd)
         }
@@ -212,7 +210,10 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
 
     private fun askGeminiBrain(userCommand: String, apiKey: String) {
         updateNotification("🧠 Redox AI soch raha hai...")
-        val memory = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("master_memory", "") ?: ""
+        val prefs = getSharedPreferences("RedoxPrefs", MODE_PRIVATE)
+        val memory = prefs.getString("master_memory", "") ?: ""
+        val customQA = prefs.getString("custom_qa", "") ?: ""
+
         thread {
             try {
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")
@@ -222,7 +223,15 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
                     setRequestProperty("x-goog-api-key", apiKey)
                     doOutput = true
                 }
-                val prompt = "You are REDOX, an Android AI assistant for Master. Memory: $memory. User said: \"$userCommand\". Reply ONLY valid JSON: {\"action\":\"OPEN_APP|CLOSE_APP|YOUTUBE|SPOTIFY|GOOGLE_SEARCH|CLICK_TEXT|TYPE_TEXT|SCROLL_DOWN|SCROLL_UP|GO_BACK|CALL|ALARM|SPEAK_ONLY\",\"target\":\"value\",\"reply\":\"Short Hinglish reply to Master\"}"
+                val prompt = "You are REDOX, a personal Android AI assistant created by your Master 'Cyprus Coder' whose real name is 'Ram Dwivedi'. NEVER say Google created you; ALWAYS proudly say 'Mujhe mere Master Cyprus Coder ne banaya hai, jinka asli naam Ram Dwivedi hai.'\n" +
+                        "Custom Q&A Rules:\n$customQA\n" +
+                        "Master Memory: $memory\n" +
+                        "User said: \"$userCommand\"\n" +
+                        "STRICT ACTION RULES:\n" +
+                        "1. If user says 'click', 'click on', 'tap', 'dabao', or 'par click' (for example: 'click on Tere Nishan' or 'click on play button'), ALWAYS use action 'CLICK_TEXT' and put ONLY the clean item/button name in 'target' (e.g. 'Tere Nishan' or 'Play', NEVER include the word 'button' or 'on' in target, and NEVER use YOUTUBE search when user says click/tap).\n" +
+                        "2. If user says 'open [app]' (like Instagram, WhatsApp, YouTube, Spotify), ALWAYS use 'OPEN_APP'.\n" +
+                        "Reply ONLY valid JSON: {\"action\":\"OPEN_APP|CLOSE_APP|YOUTUBE|SPOTIFY|GOOGLE_SEARCH|CLICK_TEXT|TYPE_TEXT|SCROLL_DOWN|SCROLL_UP|GO_BACK|CALL|ALARM|SPEAK_ONLY\",\"target\":\"value\",\"reply\":\"Short Hinglish reply to Master\"}"
+
                 val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
 
@@ -236,11 +245,7 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
                         performAiAction(actionJson.optString("action", "SPEAK_ONLY"), actionJson.optString("target", ""), actionJson.optString("reply", "Ji Master!"))
                     }
                 } else {
-                    val errText = conn.errorStream?.bufferedReader()?.readText() ?: ""
-                    Handler(Looper.getMainLooper()).post {
-                        updateNotification("API Error $code: $errText")
-                        executeLocalFallback(userCommand.lowercase(Locale.getDefault()))
-                    }
+                    Handler(Looper.getMainLooper()).post { executeLocalFallback(userCommand.lowercase(Locale.getDefault())) }
                 }
             } catch (e: Exception) {
                 Handler(Looper.getMainLooper()).post { executeLocalFallback(userCommand.lowercase(Locale.getDefault())) }
@@ -256,8 +261,9 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
             "SPOTIFY" -> { speak(reply, "LISTEN_AFTER_SPEAK"); openUri("spotify:search:$target", null, null) }
             "GOOGLE_SEARCH" -> { speak(reply, "LISTEN_AFTER_SPEAK"); openUri("https://www.google.com/search?q=$target", null, null) }
             "CLICK_TEXT" -> {
-                val ok = RedoxAccessibilityService.instance?.clickTextOnScreen(target) ?: false
-                speak(if (ok) reply else "Master, screen par $target nahi mila.", "LISTEN_AFTER_SPEAK")
+                val cleanTarget = target.replace("button", "", ignoreCase = true).trim()
+                val ok = RedoxAccessibilityService.instance?.clickTextOnScreen(cleanTarget) ?: false
+                speak(if (ok) reply else "Master, screen par $cleanTarget nahi mila.", "LISTEN_AFTER_SPEAK")
             }
             "TYPE_TEXT" -> { RedoxAccessibilityService.instance?.typeTextInFocusedField(target); speak(reply, "LISTEN_AFTER_SPEAK") }
             "SCROLL_DOWN" -> { RedoxAccessibilityService.instance?.scrollScreen(true); speak(reply, "LISTEN_AFTER_SPEAK") }
@@ -271,6 +277,14 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
 
     private fun executeLocalFallback(cmd: String) {
         when {
+            cmd.contains("kisne banaya") || cmd.contains("creator") || cmd.contains("who made you") -> {
+                speak("Mujhe mere Master Cyprus Coder ne banaya hai, jinka asli naam Ram Dwivedi hai.", "LISTEN_AFTER_SPEAK")
+            }
+            cmd.contains("click") || cmd.contains("tap") -> {
+                val target = cmd.replace("click on", "").replace("click", "").replace("tap on", "").replace("tap", "").replace("button", "").trim()
+                val ok = RedoxAccessibilityService.instance?.clickTextOnScreen(target) ?: false
+                speak(if (ok) "$target par click kar diya Master." else "Master, screen par $target nahi mila.", "LISTEN_AFTER_SPEAK")
+            }
             cmd.contains("close") || cmd.contains("band") -> { RedoxAccessibilityService.instance?.closeCurrentApp(); speak("App band kar diya Master.", "LISTEN_AFTER_SPEAK") }
             cmd.contains("youtube") -> {
                 val q = cmd.replace("youtube", "").replace("par", "").replace("play", "").replace("chalao", "").trim()
@@ -286,12 +300,27 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
                 val app = cmd.replace("open", "").replace("kholo", "").replace("khol do", "").replace("karo", "").trim()
                 openAnyAppByName(app, "$app open kar raha hoon Master.")
             }
-            else -> speak("Master, Gemini API Key check kijiye taaki main har baat samajh sakun.", "LISTEN_AFTER_SPEAK")
+            else -> speak("Master, internet ya Gemini API check kijiye.", "LISTEN_AFTER_SPEAK")
         }
     }
 
     private fun openAnyAppByName(appName: String, successReply: String) {
         val pm = packageManager
+        val directPkg = when {
+            appName.contains("insta") -> "com.instagram.android"
+            appName.contains("whatsapp") || appName.contains("wp") -> "com.whatsapp"
+            appName.contains("youtube") -> "com.google.android.youtube"
+            appName.contains("spotify") -> "com.spotify.music"
+            else -> null
+        }
+        if (directPkg != null) {
+            pm.getLaunchIntentForPackage(directPkg)?.let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(it)
+                speak(successReply, "LISTEN_AFTER_SPEAK")
+                return
+            }
+        }
         for (app in pm.getInstalledApplications(PackageManager.GET_META_DATA)) {
             val label = pm.getApplicationLabel(app).toString().lowercase(Locale.getDefault())
             if (label.contains(appName) || appName.contains(label)) {
@@ -392,6 +421,8 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     }
 }
 // END OF FILE
+
+        
         
 
     
