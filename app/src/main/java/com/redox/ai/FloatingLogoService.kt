@@ -200,9 +200,14 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
             sleepRedox()
             return
         }
-        val apiKey = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("gemini_api_key", "") ?: ""
-        if (apiKey.isNotEmpty()) askGeminiBrain(rawText, apiKey)
-        else executeLocalFallback(cmd)
+        val apiKey = getSharedPreferences("RedoxPrefs", MODE_PRIVATE).getString("gemini_api_key", "")?.trim() ?: ""
+        if (apiKey.startsWith("AIza") || apiKey.startsWith("AQ.")) {
+            askGeminiBrain(rawText, apiKey)
+        } else if (apiKey.isNotEmpty()) {
+            speak("Master, API key adhoori paste hui hai, AQ ya AIzaSy se shuru hone wali poori key paste kijiye.", "LISTEN_AFTER_SPEAK")
+        } else {
+            executeLocalFallback(cmd)
+        }
     }
 
     private fun askGeminiBrain(userCommand: String, apiKey: String) {
@@ -220,12 +225,20 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
                 val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
 
-                val res = JSONObject(conn.inputStream.bufferedReader().readText())
-                val aiText = res.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text").replace("```json", "").replace("```", "").trim()
-                val actionJson = JSONObject(aiText)
+                val code = conn.responseCode
+                if (code == 200) {
+                    val res = JSONObject(conn.inputStream.bufferedReader().readText())
+                    val aiText = res.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text").replace("```json", "").replace("```", "").trim()
+                    val actionJson = JSONObject(aiText)
 
-                Handler(Looper.getMainLooper()).post {
-                    performAiAction(actionJson.optString("action", "SPEAK_ONLY"), actionJson.optString("target", ""), actionJson.optString("reply", "Ji Master!"))
+                    Handler(Looper.getMainLooper()).post {
+                        performAiAction(actionJson.optString("action", "SPEAK_ONLY"), actionJson.optString("target", ""), actionJson.optString("reply", "Ji Master!"))
+                    }
+                } else {
+                    Handler(Looper.getMainLooper()).post {
+                        updateNotification("API Error $code")
+                        executeLocalFallback(userCommand.lowercase(Locale.getDefault()))
+                    }
                 }
             } catch (e: Exception) {
                 Handler(Looper.getMainLooper()).post { executeLocalFallback(userCommand.lowercase(Locale.getDefault())) }
@@ -257,8 +270,21 @@ class FloatingLogoService : Service(), TextToSpeech.OnInitListener, RecognitionL
     private fun executeLocalFallback(cmd: String) {
         when {
             cmd.contains("close") || cmd.contains("band") -> { RedoxAccessibilityService.instance?.closeCurrentApp(); speak("App band kar diya Master.", "LISTEN_AFTER_SPEAK") }
-            cmd.contains("open") || cmd.contains("kholo") -> openAnyAppByName(cmd.replace("open", "").replace("kholo", "").replace("karo", "").trim(), "Open kar raha hoon Master.")
-            else -> speak("Master, app mein Gemini API Key save kijiye.", "LISTEN_AFTER_SPEAK")
+            cmd.contains("youtube") -> {
+                val q = cmd.replace("youtube", "").replace("par", "").replace("play", "").replace("chalao", "").trim()
+                speak("YouTube par $q chala raha hoon Master.", "LISTEN_AFTER_SPEAK")
+                openUri("https://www.youtube.com/results?search_query=$q", "com.google.android.youtube", q)
+            }
+            cmd.contains("spotify") -> {
+                val s = cmd.replace("spotify", "").replace("on", "").replace("play", "").trim()
+                speak("Spotify par $s chala raha hoon Master.", "LISTEN_AFTER_SPEAK")
+                openUri("spotify:search:$s", null, null)
+            }
+            cmd.contains("open") || cmd.contains("khol") -> {
+                val app = cmd.replace("open", "").replace("kholo", "").replace("khol do", "").replace("karo", "").trim()
+                openAnyAppByName(app, "$app open kar raha hoon Master.")
+            }
+            else -> speak("Master, Gemini API Key check kijiye taaki main har baat samajh sakun.", "LISTEN_AFTER_SPEAK")
         }
     }
 
